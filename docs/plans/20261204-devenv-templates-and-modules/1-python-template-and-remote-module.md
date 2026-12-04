@@ -96,3 +96,27 @@
 1. 按 Jujutsu 规范将本机 `origin` remote 修正为 `git@github.com:SikongJueluo/nix-devenv-templates.git`，实现 `flake.nix`、`modules/python/devenv.nix`、`templates/python/{.envrc,.gitignore,devenv.yaml,devenv.nix}`，并运行自动化验收的 3 个核心场景全部通过。
 2. Independent review: once the implementation and the automated acceptance pass, start an independent sub-agent that took no part in writing it to review the code and tests against this contract; on blocking issues, fix them and review again until it passes, at most 3 rounds. If it has not converged after 3 rounds, stop immediately and report instead of forcing further changes.
 3. Hand off to the loop review: once the independent review passes and the manual acceptance items are handed to the user to confirm, proactively prompt moving into `loop-iterate`.
+
+## Review
+
+### Against expectations
+- Met:
+  - 根 `flake.nix` 正确暴露 `templates.python` 与 `templates.default`（无额外 flake inputs），`nix flake show` 与 `nix flake init` 通过；
+  - 共享模块 `modules/python/devenv.nix` 与极简模板 `templates/python/{.envrc,.gitignore,devenv.yaml,devenv.nix}` 全部交付，且根目录原有自用开发环境完好保留；
+  - 本机 git `origin` remote 已修正为 `git@github.com:SikongJueluo/nix-devenv-templates.git` 并成功推送；
+  - 自动化验收 3 组场景全通过（模板初始化、默认轻量 Python 壳 + 非软链 `.venv` 保护、`python312`/`gl`/`nvidia`/`extraRuntimeLibs` 覆盖 + 本地 `git daemon` 模拟 `devenv update dev-templates` 更新锁定 rev 生效）；
+  - 独立评审 1 轮 PASS，0 阻塞项；
+  - 人工验收与远端实测通过：`nix flake init --refresh -t github:SikongJueluo/nix-devenv-templates#python && devenv shell` 零修改拉通并锁定远端 `rev`，三条红线确认守住。
+- Carried:
+  - `modules/python/devenv.nix` 中 `linkVenv` 当前使用相对路径 `.venv`，在子目录手动调用时可能生成坏软链，下轮改为基于 `${DEVENV_ROOT:-.}/.venv`；
+  - `glLibs` 与 `baseContainerLibs` 重复包含 `xorg.libxcb`，下轮去重；
+  - 当项目显式设置 `languages.python.venv.enable = false` 时，`tpl.python.linkVenv.enable` 默认仍为 `true` 会产生悬空软链，下轮评估默认跟随 `config.languages.python.venv.enable`。
+
+### Environment and harness
+- 将本轮自动化验收脚本沉淀入仓库 `scripts/test-templates.sh`（使用动态仓库路径与本地 `git daemon` 离线验证 `rev` 锁定及 `devenv update`），并补齐 2 项加固断言：`50_mesa.json` 合法 JSON 与 `ICD.library_path` 文件存在校验、以及通过 `devenv eval enterShell` 静态断言 glibc 容器 `else` 分支不含 `gcc`/`libstdc++`/`/usr/lib/x86_64-linux-gnu`。
+- 在根目录自用 `devenv.nix` 中接入 `scripts.test-templates` 与 `enterTest`，后续改模块或加模板可直接回归，脚本已实跑全部通过。
+- 记录环境摩擦（非仓库修复项）：本机本地目录名仍为 `nix-devenv-templete`（远端已为 `nix-devenv-templates`），后续可按需在会话外改名；直连 GitHub 存在偶发 SSL/超时波动，重试可恢复。
+
+### Input to the next loop
+- Big circle: 维持不变——继续将本仓库建成个人统一的 `devenv`/Nix 模板与远程共享模块母库。
+- New starting point: `python` 模板、共享模块与仓库内一键回归测试（`scripts/test-templates.sh`）已全部就绪并推送远端；下一轮可从「收口上述 3 条 Carried 小债 + 将 `Mini-Nav`/`ya-vla` 接入验证真实容器/GPU 场景」或「新增下一个语言模板」切入。
